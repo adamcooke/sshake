@@ -173,6 +173,12 @@ describe SSHake::Recorder do
       expect(played.stdout).to eq "token=[FILTERED]\n"
     end
 
+    it 'records a redacted sudo user' do
+      recorder.record('whoami', response, options: SSHake::ExecutionOptions.from_hash(redact: 's3cr3t-user',
+                                                                                      sudo: 's3cr3t-user'))
+      expect(recorder.cache['whoami'].first[:options][:sudo_user]).to eq '[FILTERED]'
+    end
+
     it 'plays a recording back for another secret value in the connection' do
       recorder.record('whoami', response, options: SSHake::ExecutionOptions.from_hash(redact: 's3cr3t-user'),
                                           connection: { host: 'h', user: 's3cr3t-user' })

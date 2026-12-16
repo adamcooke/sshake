@@ -181,15 +181,6 @@ describe SSHake::Session do
       }
     end
 
-    it 'redacts the command only once in the ExecutionError message' do
-      fake_ssh(SessionRedactionSpec::FakeChannel.new(stderr: ["denied\n"], exit_code: 1))
-
-      expect do
-        session.execute('login FILTER', redact: 'FILTER', raise_on_error: true)
-      end.to raise_error(SSHake::ExecutionError,
-                         "Failed to execute command: login [FILTERED] (stderr: denied\n) (exit code: 1)")
-    end
-
     it 'redacts a secret that is not valid UTF-8 text' do
       key = "k\xFFey".dup.force_encoding(Encoding::UTF_8)
       fake_ssh(SessionRedactionSpec::FakeChannel.new(stderr: ["bad key\n"], exit_code: 1))

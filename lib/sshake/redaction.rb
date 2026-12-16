@@ -19,9 +19,9 @@ module SSHake
 
       # Return a copy of value with every secret replaced by FILTERED. Values
       # that aren't Strings are returned as they are. The given value is never
-      # modified, and a String value always gives a new String. A FILTERED
-      # already in the value is kept whole, so redacting twice gives the same
-      # result as redacting once.
+      # modified, and a String value always gives a new String. Matching is
+      # on bytes and FILTERED is ASCII, so values should use an
+      # ASCII-compatible encoding.
       #
       # @param [Object] value
       # @param [Array<String>] secrets
@@ -40,17 +40,17 @@ module SSHake
       private
 
       # A single pattern, longest first, so a replacement is never scanned
-      # again and a secret containing another is replaced whole. FILTERED is
-      # part of it so an existing marker is matched whole, and replaced with
-      # itself, before a secret inside it can be. Each secret's "\r"-stripped
-      # form is included as sshake strips "\r" from stderr. Secrets are made
-      # binary first so that no String operation depends on their encoding.
+      # again within one pass and a secret containing another is replaced
+      # whole. Redacting an already redacted value again can only replace
+      # more, so it never reveals a secret. Each secret's "\r"-stripped form
+      # is included as sshake strips "\r" from stderr. Secrets are made binary
+      # first so that no String operation depends on their encoding.
       def pattern_for(secrets)
         secrets = normalize(secrets).map(&:b)
         secrets = (secrets + secrets.map { |s| s.delete("\r") }).reject(&:empty?)
         return nil if secrets.empty?
 
-        Regexp.union((secrets + [FILTERED.b]).uniq.sort_by { |s| -s.bytesize })
+        Regexp.union(secrets.uniq.sort_by { |s| -s.bytesize })
       end
 
     end

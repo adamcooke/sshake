@@ -73,12 +73,8 @@ describe SSHake::Redaction do
       end
     end
 
-    %w[E FILTER D\]].each do |secret|
-      it "gives the same result when run again with a secret (#{secret}) inside the marker" do
-        once = described_class.redact("a #{secret} b", [secret])
-        expect(once).to eq 'a [FILTERED] b'
-        expect(described_class.redact(once, [secret])).to eq once
-      end
+    it 'replaces a secret that starts inside a [FILTERED] already in the value' do
+      expect(described_class.redact('note [FILTERED]sample', [']sample'])).to eq 'note [FILTERED[FILTERED]'
     end
 
     it 'returns values that are not Strings as they are' do
