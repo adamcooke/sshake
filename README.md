@@ -40,7 +40,7 @@ end
 # You can do things with the result as normal.
 result.success?     # => Boolean (true only for exit status 0 with no signal)
 result.timeout?     # => Boolean (was this a timeout?)
-result.exit_code    # => Integer, or nil if the server sent no exit status
+result.exit_code    # => Integer (-255 on timeout), or nil if the server sent no exit status
 result.exit_signal  # => String, the signal that ended the command (e.g. "KILL"), or nil
 result.stdout       # => String
 result.stderr       # => String

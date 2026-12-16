@@ -18,11 +18,19 @@ module SSHake
     end
 
     def message
-      message = "Failed to execute command: #{@response.command} (stderr: #{@response.stderr})"
+      message = "Failed to execute command: #{utf8(@response.command)} (stderr: #{utf8(@response.stderr)})"
       message += " (exit code: #{@response.exit_code})" unless @response.exit_code.nil?
-      message += " (exit signal: #{@response.exit_signal})" unless @response.exit_signal.nil?
+      message += " (exit signal: #{utf8(@response.exit_signal)})" unless @response.exit_signal.nil?
       message += ' (no exit status)' if @response.exit_code.nil? && @response.exit_signal.nil?
       message
+    end
+
+    private
+
+    # Channel output arrives as binary strings, so mixing it with UTF-8 text
+    # such as the command can raise Encoding::CompatibilityError.
+    def utf8(value)
+      value.to_s.dup.force_encoding(Encoding::UTF_8).scrub
     end
 
   end

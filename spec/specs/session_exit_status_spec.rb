@@ -13,10 +13,14 @@ describe SSHake::Session, '#execute exit status handling' do
   end
   let(:fake) { SSHakeSpecSupport::FakeSSHConnection }
 
-  def execute_with(steps, options = nil)
+  def execute_with(steps, options = nil, command = 'some-command')
     @connection = SSHakeSpecSupport::FakeSSHConnection.new(steps)
     allow(Net::SSH).to receive(:start).and_return(@connection)
-    session.execute('some-command', options)
+    session.execute(command, options)
+  end
+
+  def stderr_step(data)
+    -> (ch) { ch.do_extended_data(1, data) }
   end
 
   def log_lines
@@ -129,6 +133,36 @@ describe SSHake::Session, '#execute exit status handling' do
         .to raise_error(SSHake::ExecutionError) do |e|
           expect(e.message).to include '(no exit status)'
         end
+    end
+  end
+
+  context 'when stderr is not ASCII' do
+    # Net::SSH delivers channel data as binary strings.
+    let(:stderr) { "\xC3\xA9chec".b }
+
+    it 'builds the error message with a scrubbed signal name' do
+      steps = [stderr_step(stderr), fake.exit_signal("K#{0xFF.chr}ILL")]
+      expect { execute_with(steps, raise_on_error: true) }
+        .to raise_error(SSHake::ExecutionError) do |e|
+          expect(e.message).to include "(stderr: \u00e9chec)"
+          expect(e.message).to include "(exit signal: K\uFFFDILL)"
+        end
+    end
+
+    it 'builds the error message with a non-ASCII command' do
+      steps = [stderr_step(stderr), fake.exit_status(1)]
+      expect { execute_with(steps, { raise_on_error: true }, "caf\u00e9") }
+        .to raise_error(SSHake::ExecutionError) do |e|
+          expect(e.message).to include "command: caf\u00e9 (stderr: \u00e9chec) (exit code: 1)"
+        end
+    end
+  end
+
+  context 'when the command times out without a signal' do
+    it 'does not warn about a missing exit status' do
+      response = execute_with([-> (_ch) { raise Timeout::Error }])
+      expect(response.timeout?).to be true
+      expect(log_lines.select { |line| line['severity'] == 'warn' }).to be_empty
     end
   end
 
