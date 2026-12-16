@@ -71,6 +71,30 @@ describe SSHake::Mock::Session do
       expect { session.execute('ps', raise_on_error: true) }.to raise_error SSHake::ExecutionError
     end
 
+    it 'should succeed with exit code 0 when the command does not set an exit code' do
+      session.command_set.add('ps') { |r| r.stdout = '12345' }
+      response = session.execute('ps')
+      expect(response.exit_code).to eq 0
+      expect(response.success?).to be true
+    end
+
+    it 'should treat a command that sets an exit signal as killed by that signal' do
+      session.command_set.add('ps') { |r| r.exit_signal = 'TERM' }
+      response = session.execute('ps')
+      expect(response.success?).to be false
+      expect(response.exit_code).to be_nil
+      expect(response.exit_signal).to eq 'TERM'
+      expect { session.execute('ps', raise_on_error: true) }
+        .to raise_error(SSHake::ExecutionError, /\(exit signal: TERM\)/)
+    end
+
+    it 'should not succeed when the command clears the exit code' do
+      session.command_set.add('ps') { |r| r.exit_code = nil }
+      response = session.execute('ps')
+      expect(response.success?).to be false
+      expect(response.exit_code).to be_nil
+    end
+
     it "should handle sudo'd commands" do
       session.command_set.add('whoami') do |r, env|
         r.stdout = (env.options.sudo_user || '_nosudo_')

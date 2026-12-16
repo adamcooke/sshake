@@ -38,11 +38,17 @@ result = session.execute('whoami') do |r|
 end
 
 # You can do things with the result as normal.
-result.success?   # => Boolean
-result.timeout?   # => Boolean (was this a timeout?)
-result.exit_code  # => Integer
-result.stdout     # => String
-result.stderr     # => String
+result.success?     # => Boolean (true only for exit status 0 with no signal)
+result.timeout?     # => Boolean (was this a timeout?)
+result.exit_code    # => Integer, or nil if the server sent no exit status
+result.exit_signal  # => String, the signal that ended the command (e.g. "KILL"), or nil
+result.stdout       # => String
+result.stderr       # => String
+
+# A command ended by a signal has a nil exit_code and its signal name in
+# exit_signal. If the channel closes without an exit status or a signal,
+# both are nil. Either way the command is not successful and will raise
+# an error when raise_on_error is set.
 
 # You don't have to pass a block to `execute`. All the options can be
 # passed as a hash to the execute method.
@@ -190,6 +196,17 @@ end
 session.execute("ls /etc/example").stderr #=> "No directory at /etc/example"
 session.execute("mkdir /etc/example")
 session.execute("ls /etc/example").stdout #=> "file1.txt [...]"
+
+# Mocked commands exit with 0 unless they say otherwise. To simulate a
+# command killed by a signal, set the exit signal. The exit code becomes nil
+# and the response is not successful.
+session.command_set.add /sleep \d+/ do |response, env|
+  response.exit_signal = "KILL"
+end
+
+response = session.execute("sleep 60")
+response.success?  #=> false
+response.exit_code #=> nil
 ```
 
 ## Development
