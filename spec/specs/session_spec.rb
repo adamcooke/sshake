@@ -67,7 +67,7 @@ describe SSHake::Session do
       opts = SSHake::ExecutionOptions.new do |o|
         o.stdout { |data| stdout_block << data }
       end
-      response = session.execute('whoami', opts)
+      session.execute('whoami', opts)
       expect(stdout_block).to include("#{USER}\n")
     end
 

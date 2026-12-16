@@ -25,12 +25,6 @@ Lint/RedundantCopDisableDirective:
   Exclude:
     - 'lib/sshake/mock/session.rb'
 
-# Offense count: 1
-# This cop supports safe autocorrection (--autocorrect).
-Lint/UselessAssignment:
-  Exclude:
-    - 'spec/specs/session_spec.rb'
-
 # Offense count: 3
 # Configuration parameters: AllowedMethods, AllowedPatterns, CountRepeatedAttributes.
 # Kept at the earlier limit rather than the generated 28, so this regeneration
