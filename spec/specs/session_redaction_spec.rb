@@ -181,6 +181,34 @@ describe SSHake::Session do
       }
     end
 
+    it 'redacts the command only once in the ExecutionError message' do
+      fake_ssh(SessionRedactionSpec::FakeChannel.new(stderr: ["denied\n"], exit_code: 1))
+
+      expect do
+        session.execute('login FILTER', redact: 'FILTER', raise_on_error: true)
+      end.to raise_error(SSHake::ExecutionError,
+                         "Failed to execute command: login [FILTERED] (stderr: denied\n) (exit code: 1)")
+    end
+
+    it 'redacts a secret that is not valid UTF-8 text' do
+      key = "k\xFFey".dup.force_encoding(Encoding::UTF_8)
+      fake_ssh(SessionRedactionSpec::FakeChannel.new(stderr: ["bad key\n"], exit_code: 1))
+
+      expect do
+        session.execute("install-key #{key}", redact: key, raise_on_error: true)
+      end.to raise_error(SSHake::ExecutionError,
+                         "Failed to execute command: install-key [FILTERED] (stderr: bad key\n) (exit code: 1)")
+      expect(log_text).to include '"command":"install-key [FILTERED]"'
+    end
+
+    it 'sends stdin raw' do
+      channel = fake_ssh(SessionRedactionSpec::FakeChannel.new)
+
+      session.execute('login --token-stdin', redact: secret, stdin: "#{secret}\n")
+
+      expect(channel.sent_data).to eq ["#{secret}\n"]
+    end
+
     it 'redacts the command in the error raised when the server refuses to run it' do
       fake_ssh(SessionRedactionSpec::FakeChannel.new(success: false))
 
@@ -281,6 +309,16 @@ describe SSHake::Session do
 
       expect(replayed.cached?).to be true
       expect(replayed.stdout).to eq "token=[FILTERED]\n"
+
+      reloaded = SSHake::Recorder.new('redaction')
+      reloaded.load
+      third_secret = 'third-t0ken'
+      from_file = SSHake::RecordedSession.new(reloaded, session)
+                                         .execute(command.sub(secret, third_secret),
+                                                  redact: [third_secret, 'sudo-pa55'], sudo: sudo)
+
+      expect(from_file.cached?).to be true
+      expect(from_file.stdout).to eq "token=[FILTERED]\n"
     end
   end
 end

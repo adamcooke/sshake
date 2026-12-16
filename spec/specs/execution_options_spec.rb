@@ -153,7 +153,11 @@ describe SSHake::ExecutionOptions do
       expect(SSHake::ExecutionOptions.from_block(&:dont_log_output).log_output?).to be false
       options = SSHake::ExecutionOptions.from_block { |r| r.log_output false }
       expect(options.log_output?).to be false
-      expect(SSHake::ExecutionOptions.from_block(&:log_output).log_output?).to be true
+      options = SSHake::ExecutionOptions.from_block do |r|
+        r.dont_log_output
+        r.log_output
+      end
+      expect(options.log_output?).to be true
     end
   end
 

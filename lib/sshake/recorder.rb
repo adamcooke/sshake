@@ -95,13 +95,14 @@ module SSHake
 
       hash = {}
       hash[:timeout] = options.timeout if options.timeout
-      hash[:sudo_user] = options.sudo_user if options.sudo_user
-      hash[:sudo_password] = options.sudo_password if options.sudo_password
+      hash[:sudo_user] = redact(options.sudo_user, options) if options.sudo_user
+      hash[:sudo_password] = redact(options.sudo_password, options) if options.sudo_password
       hash[:raise_on_error] = true if options.raise_on_error?
+      # Digests are never redacted: a secret could occur in one by chance, and
+      # the recording would then only replay for that secret.
       hash[:stdin] = Digest::SHA1.hexdigest(redact(options.stdin, options)) if options.stdin
       hash[:file_to_stream] = Digest::SHA1.hexdigest(options.file_to_stream.read) if options.file_to_stream
-
-      redact(hash, options)
+      hash
     end
 
   end

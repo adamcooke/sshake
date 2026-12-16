@@ -172,6 +172,25 @@ describe SSHake::Recorder do
       expect(played).to be_a SSHake::Response
       expect(played.stdout).to eq "token=[FILTERED]\n"
     end
+
+    it 'plays a recording back for another secret value in the connection' do
+      recorder.record('whoami', response, options: SSHake::ExecutionOptions.from_hash(redact: 's3cr3t-user'),
+                                          connection: { host: 'h', user: 's3cr3t-user' })
+      played = recorder.play('whoami', options: SSHake::ExecutionOptions.from_hash(redact: 'other-user'),
+                                       connection: { host: 'h', user: 'other-user' })
+      expect(played).to be_a SSHake::Response
+    end
+
+    it 'does not redact the stdin digest, even when a secret occurs in it', :aggregate_failures do
+      # stdin is the secret itself, so the recorded digest is that of
+      # '[FILTERED]', and the secret is a substring of that digest.
+      secret = Digest::SHA1.hexdigest('[FILTERED]')[10, 6]
+      recorder.record('login', response, options: SSHake::ExecutionOptions.from_hash(redact: secret, stdin: secret))
+      expect(recorder.cache['login'].first[:options][:stdin]).to eq Digest::SHA1.hexdigest('[FILTERED]')
+
+      other_options = SSHake::ExecutionOptions.from_hash(redact: 'other-t0ken', stdin: 'other-t0ken')
+      expect(recorder.play('login', options: other_options)).to be_a SSHake::Response
+    end
   end
 
   context 'with a save_root set' do

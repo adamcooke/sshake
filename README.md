@@ -110,9 +110,10 @@ Note: this is a breaking change between v1 and v2 of SSHake. In v1 the logger wa
 When a command carries a secret, pass it to `redact` (`r.redact` in the block, or `:redact` in the hash) and SSHake replaces it with `[FILTERED]` in:
 
 - the `Executing command` log line;
-- `response.command`;
+- `response.command`, where SSHake sets it (responses replayed from a recording or made by a mock carry no command);
 - the `SSHake::ExecutionError` message (both the command and stderr);
 - the error raised when the server refuses to run the command;
+- the `SSHake::Mock::UnsupportedCommandError` message;
 - everything the recorder saves (see below).
 
 The secret is not removed from:
@@ -124,11 +125,11 @@ The secret is not removed from:
 
 When `redact` values are given, the command's output is not logged at all. Output arrives in arbitrary chunks, so a secret split across two chunks could not be matched. `log_output: false` (or `r.dont_log_output`) leaves output out of the log without redacting anything, for commands whose output is sensitive in itself, such as `cat key.pem`.
 
-Only exact values are matched. A secret that appears in another form, such as URL-encoded, base64-encoded or wrapped across lines, is not replaced, which matters for the stderr shown in an `ExecutionError` message. `nil` and empty values are ignored, so an unset secret doesn't redact everything.
+Only exact values are matched, along with each value's form without carriage returns, since SSHake strips them from stderr. A secret that appears in another form, such as URL-encoded, base64-encoded or wrapped across lines, is not replaced, which matters for the stderr shown in an `ExecutionError` message. `nil` and empty values are ignored, so an unset secret doesn't redact everything.
 
 `ExecutionOptions#redact(string)` returns a copy of a string with the options' redactions replaced, if you log anything about the command yourself.
 
-When recording, the saved command, output, sudo password, connection details and the digest of stdin all have the values redacted. A replayed response therefore has `[FILTERED]` where the secret was in its output, and a recording made with one secret value replays for the same command run with another, as long as that value is redacted too. `log_output: false` does not affect recordings: output is saved in full unless the values in it are also passed to `redact`.
+When recording, the saved command, output, sudo user and password, and connection details all have the values redacted, and so does stdin before its digest is taken. A replayed response therefore has `[FILTERED]` where the secret was in its output, and a recording made with one secret value replays for the same command run with another, as long as that value is redacted too. `log_output: false` does not affect recordings: output is saved in full unless the values in it are also passed to `redact`. Adding `redact` to a command that already has a recording changes what the recording is matched on, so record that command again.
 
 ## Testing
 

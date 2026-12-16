@@ -61,6 +61,26 @@ describe SSHake::Redaction do
       expect(copy).not_to be_frozen
     end
 
+    context 'with secrets that are not valid UTF-8 text' do
+      invalid_utf8 = "k\xFFey".dup.force_encoding(Encoding::UTF_8)
+      utf16 = 'k3y'.encode(Encoding::UTF_16LE)
+
+      { 'invalid UTF-8' => invalid_utf8, 'UTF-16LE' => utf16 }.each do |name, secret|
+        it "matches the bytes of the #{name} secret without raising" do
+          expect(described_class.redact('plain text', [secret])).to eq 'plain text'
+          expect(described_class.redact("a #{secret.b} b".b, [secret])).to eq 'a [FILTERED] b'.b
+        end
+      end
+    end
+
+    %w[E FILTER D\]].each do |secret|
+      it "gives the same result when run again with a secret (#{secret}) inside the marker" do
+        once = described_class.redact("a #{secret} b", [secret])
+        expect(once).to eq 'a [FILTERED] b'
+        expect(described_class.redact(once, [secret])).to eq once
+      end
+    end
+
     it 'returns values that are not Strings as they are' do
       expect(described_class.redact(nil, ['tok'])).to be nil
       expect(described_class.redact(42, ['42'])).to eq 42

@@ -19,7 +19,9 @@ module SSHake
 
       # Return a copy of value with every secret replaced by FILTERED. Values
       # that aren't Strings are returned as they are. The given value is never
-      # modified, and a String value always gives a new String.
+      # modified, and a String value always gives a new String. A FILTERED
+      # already in the value is kept whole, so redacting twice gives the same
+      # result as redacting once.
       #
       # @param [Object] value
       # @param [Array<String>] secrets
@@ -30,23 +32,25 @@ module SSHake
         pattern = pattern_for(secrets)
         return value.dup if pattern.nil?
 
-        # Match on bytes so binary output and non-ASCII secrets can't raise an
-        # Encoding::CompatibilityError.
+        # Match on bytes so no value or secret, whatever its encoding or
+        # however invalid, can raise.
         value.b.gsub(pattern, FILTERED).force_encoding(value.encoding)
       end
 
       private
 
-      # A single pattern, longest secret first, so a replacement is never
-      # scanned again and a secret containing another is replaced whole.
-      # Each secret's "\r"-stripped form is included as sshake strips "\r"
-      # from stderr.
+      # A single pattern, longest first, so a replacement is never scanned
+      # again and a secret containing another is replaced whole. FILTERED is
+      # part of it so an existing marker is matched whole, and replaced with
+      # itself, before a secret inside it can be. Each secret's "\r"-stripped
+      # form is included as sshake strips "\r" from stderr. Secrets are made
+      # binary first so that no String operation depends on their encoding.
       def pattern_for(secrets)
-        secrets = normalize(secrets)
-        secrets = normalize(secrets + secrets.map { |s| s.delete("\r") })
+        secrets = normalize(secrets).map(&:b)
+        secrets = (secrets + secrets.map { |s| s.delete("\r") }).reject(&:empty?)
         return nil if secrets.empty?
 
-        Regexp.union(secrets.map(&:b).sort_by { |s| -s.bytesize })
+        Regexp.union((secrets + [FILTERED.b]).uniq.sort_by { |s| -s.bytesize })
       end
 
     end
