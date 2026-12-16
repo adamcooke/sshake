@@ -91,14 +91,17 @@ module SSHake
     def execute(commands, options = nil, &block)
       options = create_options(options, block)
       command_to_execute = prepare_commands(commands, options)
+      # Always a separate object so nothing given to the logger is the
+      # command sent to the server.
+      log_command = options.redact(command_to_execute)
       
       # Execute the command
       response = Response.new
-      response.command = command_to_execute
+      response.command = log_command
       connect unless connected?
 
       klogger.group(id: @id, host: @host) do
-        klogger.info 'Executing command', command: command_to_execute, timeout: options.timeout
+        klogger.info 'Executing command', command: log_command, timeout: options.timeout
 
         begin
           channel = nil
@@ -108,7 +111,7 @@ module SSHake
               response.start_time = Time.now
 
               channel.exec(command_to_execute) do |_, success|
-                raise "Command \"#{command_to_execute}\" was unable to execute" unless success
+                raise "Command \"#{log_command}\" was unable to execute" unless success
 
                 ch.send_data(options.stdin) if options.stdin
 
@@ -120,13 +123,13 @@ module SSHake
                 ch.on_data do |_, data|
                   response.stdout += data
                   options.stdout&.call(data)
-                  klogger.debug "[stdout] #{data.gsub(/\r/, '').strip}"
+                  log_output_chunk(:stdout, data, options)
                 end
 
                 ch.on_extended_data do |_, _, data|
                   response.stderr += data.delete("\r")
                   options.stderr&.call(data)
-                  klogger.debug "[stderr] #{data.gsub(/\r/, '').strip}"
+                  log_output_chunk(:stderr, data, options)
                   if options.sudo_password && data =~ /^\[sshake-sudo-password\]:\s\z/
                     klogger.debug 'Sending sudo password', length: options.sudo_password.length
                     ch.send_data "#{options.sudo_password}\n"
@@ -201,6 +204,16 @@ module SSHake
         session
       end
 
+    end
+
+    private
+
+    # Output is never logged for a command with redactions, as a secret may be
+    # split across chunks.
+    def log_output_chunk(stream, data, options)
+      return unless options.log_output? && options.redactions.empty?
+
+      klogger.debug "[#{stream}] #{data.delete("\r").strip}"
     end
 
   end

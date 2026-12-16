@@ -42,5 +42,18 @@ module SSHake
       @options.file_to_stream = file
     end
 
+    # Add values to redact from logs, errors and recordings
+    def redact(*values)
+      @options.redactions = @options.redactions + values.flatten
+    end
+
+    def log_output(bool = true) # rubocop:disable Style/OptionalBooleanParameter
+      @options.log_output = bool
+    end
+
+    def dont_log_output
+      @options.log_output = false
+    end
+
   end
 end

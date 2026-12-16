@@ -70,6 +70,27 @@ describe SSHake::ExecutionOptions do
       )
       expect(options.stderr).to eq block
     end
+
+    it 'should have no redactions and log output by default' do
+      options = SSHake::ExecutionOptions.from_hash({})
+      expect(options.redactions).to eq []
+      expect(options.log_output?).to be true
+    end
+
+    it 'should allow a value to redact to be provided' do
+      options = SSHake::ExecutionOptions.from_hash(redact: 's3cr3t-token')
+      expect(options.redactions).to eq ['s3cr3t-token']
+    end
+
+    it 'should ignore nil and blank values to redact' do
+      options = SSHake::ExecutionOptions.from_hash(redact: ['s3cr3t-token', nil, '', 'other-t0ken'])
+      expect(options.redactions).to eq %w[s3cr3t-token other-t0ken]
+    end
+
+    it 'should allow output logging to be turned off' do
+      options = SSHake::ExecutionOptions.from_hash(log_output: false)
+      expect(options.log_output?).to be false
+    end
   end
 
   context '.from_block' do
@@ -118,6 +139,36 @@ describe SSHake::ExecutionOptions do
         r.stderr { 1 }
       end
       expect(options.stderr).to be_a Proc
+    end
+
+    it 'should add values to redact each time redact is called' do
+      options = SSHake::ExecutionOptions.from_block do |r|
+        r.redact 's3cr3t-token'
+        r.redact 'other-t0ken', nil
+      end
+      expect(options.redactions).to eq %w[s3cr3t-token other-t0ken]
+    end
+
+    it 'should allow output logging to be turned off' do
+      expect(SSHake::ExecutionOptions.from_block(&:dont_log_output).log_output?).to be false
+      options = SSHake::ExecutionOptions.from_block { |r| r.log_output false }
+      expect(options.log_output?).to be false
+      expect(SSHake::ExecutionOptions.from_block(&:log_output).log_output?).to be true
+    end
+  end
+
+  context '#redact' do
+    it 'should replace redactions with [FILTERED] in a copy of the value' do
+      options = SSHake::ExecutionOptions.from_hash(redact: 's3cr3t-token')
+      value = +'echo s3cr3t-token'
+      expect(options.redact(value)).to eq 'echo [FILTERED]'
+      expect(value).to eq 'echo s3cr3t-token'
+    end
+
+    it 'should return an equal copy when there are no redactions' do
+      value = +'echo hello'
+      expect(options.redact(value)).to eq value
+      expect(options.redact(value)).not_to equal value
     end
   end
 end

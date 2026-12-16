@@ -139,6 +139,41 @@ describe SSHake::Recorder do
     end
   end
 
+  context 'with redactions' do
+    let(:options) do
+      SSHake::ExecutionOptions.from_hash(redact: %w[s3cr3t-token sudo-pa55], sudo: { password: 'sudo-pa55' },
+                                         stdin: 's3cr3t-token')
+    end
+    let(:response) do
+      response = SSHake::Response.new
+      response.stdout = "token=s3cr3t-token\n"
+      response.stderr = 'used s3cr3t-token'
+      response.start_time = Time.new(2020, 3, 1, 22)
+      response.finish_time = Time.new(2020, 3, 1, 23)
+      response
+    end
+
+    it 'records the command, output, options and connection redacted' do
+      recorder.record('login s3cr3t-token', response, options: options, connection: { user: 'sudo-pa55' })
+      expect(recorder.cache.keys).to eq ['login [FILTERED]']
+      entry = recorder.cache['login [FILTERED]'].first
+      expect(entry[:response][:stdout]).to eq "token=[FILTERED]\n"
+      expect(entry[:response][:stderr]).to eq 'used [FILTERED]'
+      expect(entry[:options][:sudo_password]).to eq '[FILTERED]'
+      expect(entry[:options][:stdin]).to eq Digest::SHA1.hexdigest('[FILTERED]')
+      expect(entry[:connection]).to eq(user: '[FILTERED]')
+    end
+
+    it 'plays a recording back for another secret value' do
+      recorder.record('login s3cr3t-token', response, options: options, connection: { host: 'h' })
+      other_options = SSHake::ExecutionOptions.from_hash(redact: %w[other-t0ken sudo-pa55],
+                                                         sudo: { password: 'sudo-pa55' }, stdin: 'other-t0ken')
+      played = recorder.play('login other-t0ken', options: other_options, connection: { host: 'h' })
+      expect(played).to be_a SSHake::Response
+      expect(played.stdout).to eq "token=[FILTERED]\n"
+    end
+  end
+
   context 'with a save_root set' do
     subject(:temp_root) { "/tmp/sshake-recorder-tmp-root-#{Time.now.to_i}-#{Process.pid}" }
     before { allow(SSHake::Recorder).to receive(:save_root).and_return(temp_root) }

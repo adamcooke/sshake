@@ -111,6 +111,36 @@ describe SSHake::Mock::Session do
       expect(session.executed_commands.first.response.stdout).to eq 'added: adam'
     end
 
+    it 'should keep the real command when redacting' do
+      session.command_set.add(/login (.*)/) { |r| r.stdout = 'ok' }
+      session.execute('login s3cr3t-token', redact: 's3cr3t-token', log_output: false)
+      expect(session.executed_commands.first.environment.command).to eq 'login s3cr3t-token'
+      expect(session.has_executed_command?('login s3cr3t-token')).to be true
+    end
+
+    it 'should redact the command in the unsupported command error' do
+      expect { session.execute('login s3cr3t-token', redact: 's3cr3t-token') }.to raise_error(
+        SSHake::Mock::UnsupportedCommandError
+      ) { |e|
+        expect(e.message).to include '`login [FILTERED]`'
+        expect(e.message).not_to include 's3cr3t-token'
+      }
+    end
+
+    it 'should redact the execution error message' do
+      session.command_set.add(/login (.*)/) do |r|
+        r.stderr = 'rejected s3cr3t-token'
+        r.exit_code = 1
+      end
+      expect { session.execute('login s3cr3t-token', redact: 's3cr3t-token', raise_on_error: true) }.to raise_error(
+        SSHake::ExecutionError
+      ) { |e|
+        expect(e.message).to include '(stderr: rejected [FILTERED])'
+        expect(e.message).not_to include 's3cr3t-token'
+        expect(e.response.stderr).to eq 'rejected s3cr3t-token'
+      }
+    end
+
     it 'should copy bytes streamed to the response' do
       file = File.open(__FILE__)
 
