@@ -140,6 +140,12 @@ describe SSHake::Session, '#execute exit status handling' do
     # Net::SSH delivers channel data as binary strings.
     let(:stderr) { "\xC3\xA9chec".b }
 
+    # These examples check the error message, not the log. The [stderr] debug
+    # line logs raw output, which the JSON formatter rejects under json 3.
+    let(:session) do
+      described_class.new('host.example.com', 'user', klogger: Klogger.new(:ssh, destination: log, formatter: :go))
+    end
+
     it 'builds the error message with a scrubbed signal name' do
       steps = [stderr_step(stderr), fake.exit_signal("K#{0xFF.chr}ILL")]
       expect { execute_with(steps, raise_on_error: true) }
