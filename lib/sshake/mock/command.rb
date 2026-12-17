@@ -23,10 +23,16 @@ module SSHake
         end
       end
 
+      # Mocked commands succeed unless the block says otherwise, so the exit
+      # code starts at 0. When the block sets an exit signal and leaves the
+      # exit code at 0 (or sets it to 0 explicitly), the exit code becomes nil
+      # to match a real response for a command ended by a signal.
       def make_response(environment)
         response = SSHake::Response.new
+        response.exit_code = 0
         response.start_time = Time.now
         @block&.call(response, environment)
+        response.exit_code = nil if response.exit_signal && response.exit_code&.zero?
         response.finish_time = Time.now
         response
       end

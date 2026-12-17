@@ -67,13 +67,15 @@ module SSHake
     private
 
     def response_to_hash(response)
-      {
+      hash = {
         stdout: response.stdout,
         stderr: response.stderr,
         exit_code: response.exit_code,
         start_time: response.start_time.to_i,
         finish_time: response.finish_time.to_i
       }
+      hash[:exit_signal] = response.exit_signal unless response.exit_signal.nil?
+      hash
     end
 
     def options_to_hash(options)

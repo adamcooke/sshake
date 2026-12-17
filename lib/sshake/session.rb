@@ -144,7 +144,7 @@ module SSHake
                 end
 
                 ch.on_request('exit-signal') do |_, data|
-                  response.exit_signal = data.read_long
+                  handle_exit_signal(response, data)
                 end
 
                 if options.file_to_stream
@@ -169,6 +169,8 @@ module SSHake
           klogger.debug 'Command timed out'
           kill!
           response.timeout!
+        else
+          warn_if_no_exit_status(response)
         ensure
           response.finish_time = Time.now
         end
@@ -201,6 +203,37 @@ module SSHake
         session
       end
 
+    end
+
+    private
+
+    # Parse an exit-signal request (RFC 4254 section 6.10): signal name without
+    # the "SIG" prefix, core dumped flag, error message and language tag. Short
+    # or malformed payloads yield nil fields instead of raising.
+    def handle_exit_signal(response, data)
+      signal = normalize_remote_text(data.read_string)
+      core_dumped = data.read_bool
+      error_message = normalize_remote_text(data.read_string)
+
+      response.exit_signal = signal.nil? || signal.empty? ? 'UNKNOWN' : signal
+
+      log_tags = { exit_signal: response.exit_signal, core_dumped: core_dumped }
+      log_tags[:error_message] = error_message unless error_message.nil? || error_message.empty?
+      klogger.info 'Exited', **log_tags
+    end
+
+    # Remote text may hold bytes that are not valid UTF-8, which would break
+    # JSON log formatters.
+    def normalize_remote_text(text)
+      return nil if text.nil?
+
+      text.dup.force_encoding(Encoding::UTF_8).scrub
+    end
+
+    def warn_if_no_exit_status(response)
+      return unless response.exit_code.nil? && response.exit_signal.nil?
+
+      klogger.warn 'Channel closed without an exit status or signal'
     end
 
   end

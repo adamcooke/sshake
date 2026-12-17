@@ -37,6 +37,23 @@ describe SSHake::Recorder do
     end
   end
 
+  context 'with a response killed by a signal' do
+    it 'records the signal and replays the response as a failure' do
+      response = SSHake::Response.new
+      response.exit_signal = 'KILL'
+      response.start_time = Time.new(2020, 3, 1, 22)
+      response.finish_time = Time.new(2020, 3, 1, 23)
+
+      recorder.record('sleep 60', response)
+      expect(recorder.cache['sleep 60'][0][:response]).to include(exit_code: nil, exit_signal: 'KILL')
+
+      replayed = recorder.play('sleep 60')
+      expect(replayed.exit_code).to be_nil
+      expect(replayed.exit_signal).to eq 'KILL'
+      expect(replayed.success?).to be false
+    end
+  end
+
   context '#play' do
     it 'returns the correct command when no options provided' do
       recorder.cache['whoami'] = [{

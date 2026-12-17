@@ -6,7 +6,9 @@ module SSHake
     def initialize(cached: false)
       @stdout = ''
       @stderr = ''
-      @exit_code = 0
+      # nil until the server sends an exit status. It stays nil when the
+      # command is ended by a signal or the channel closes without a status.
+      @exit_code = nil
       @bytes_streamed = 0
       @cached = cached
     end
@@ -14,7 +16,7 @@ module SSHake
     attr_accessor :command, :stdout, :stderr, :exit_code, :exit_signal, :start_time, :finish_time, :bytes_streamed
 
     def success?
-      @exit_code.zero?
+      @exit_signal.nil? && @exit_code.is_a?(Integer) && @exit_code.zero?
     end
 
     def cached?
