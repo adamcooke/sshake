@@ -410,18 +410,29 @@ describe SSHake::Session, '#write_data without a server' do
   end
 
   context 'when the staging fails' do
-    it 'removes only the staging directory when the open fails' do
-      error = Net::SFTP::StatusException.new(Net::SFTP::Response.new(nil, code: 11))
-      allow(file_factory).to receive(:open).and_raise(error)
-      expect(session).not_to receive(:execute)
-      expect(sftp).not_to receive(:remove!)
+    # The server may have created the file before the open failed or was
+    # interrupted, and the private directory holds nothing else, so the file
+    # is removed too
+    [
+      ['fails', Net::SFTP::StatusException.new(Net::SFTP::Response.new(nil, code: 11))],
+      ['is interrupted', Interrupt.new]
+    ].each do |label, error|
+      it "removes the staged file and the staging directory when the open #{label}" do
+        staged_path = nil
+        allow(file_factory).to receive(:open) do |path, *|
+          staged_path = path
+          raise error
+        end
+        expect(session).not_to receive(:execute)
 
-      expect { session.write_data('/etc/example', 'data') }.to raise_error(error)
-      expect(sftp_calls).to eq [
-        [:mkdir!, staging_dir, { permissions: 0o700 }],
-        [:setstat!, staging_dir, { permissions: 0o700 }],
-        [:rmdir!, staging_dir]
-      ]
+        expect { session.write_data('/etc/example', 'data') }.to raise_error(error)
+        expect(sftp_calls).to eq [
+          [:mkdir!, staging_dir, { permissions: 0o700 }],
+          [:setstat!, staging_dir, { permissions: 0o700 }],
+          [:remove!, staged_path],
+          [:rmdir!, staging_dir]
+        ]
+      end
     end
 
     it 'removes only the staging directory when setting its mode fails' do

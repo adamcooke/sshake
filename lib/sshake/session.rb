@@ -209,15 +209,15 @@ module SSHake
         # The server's umask applies to the mkdir and the open, and can only
         # narrow their modes, so set each one exactly before relying on it
         @session.sftp.setstat!(staging_dir, permissions: STAGING_DIRECTORY_MODE)
-        @session.sftp.file.open(staged_file, TEMPORARY_FILE_FLAGS, DEFAULT_FILE_MODE) do |f|
-          created = :file
-          upload(f, data)
-        end
+        # The server may create the file even if the open then fails or is
+        # interrupted, and nothing else can be in the private directory
+        created = :file
+        @session.sftp.file.open(staged_file, TEMPORARY_FILE_FLAGS, DEFAULT_FILE_MODE) { |f| upload(f, data) }
         @session.sftp.setstat!(staged_file, permissions: options.file_mode || DEFAULT_FILE_MODE)
         moved = execute("mv #{staged_file} #{path}", options).success?
       ensure
         # Runs for any exception, including Interrupt, so nothing is left in
-        # /tmp. A failed open leaves no file of ours to remove.
+        # /tmp
         remove_staged_path(staged_file) { |sftp| sftp.remove!(staged_file) } if created == :file && !moved
         remove_staged_path(staging_dir) { |sftp| sftp.rmdir!(staging_dir) } if created
       end
