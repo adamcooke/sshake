@@ -1,6 +1,8 @@
 name: CI
 on:
   push:
+    # Branches only: release tags need no CI run.
+    branches: ["**"]
   pull_request:
 
 permissions: {}
@@ -77,6 +79,8 @@ jobs:
   release-please:
     name: Release Please
     runs-on: ubuntu-latest
+    # Only tag a release once this commit's checks have passed.
+    needs: [lint, test, workflows]
     if: >-
       github.repository == 'krystal/sshake' &&
       github.event_name == 'push' &&
@@ -116,7 +120,7 @@ jobs:
   release:
     name: Publish to RubyGems
     runs-on: ubuntu-latest
-    needs: [release-please, lint, test, workflows]
+    needs: [release-please]
     if: ${{ needs.release-please.outputs.release_created }}
     # RubyGems.org's trusted publisher names this workflow file and environment.
     environment: release

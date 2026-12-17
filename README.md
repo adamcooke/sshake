@@ -194,7 +194,7 @@ session.execute("ls /etc/example").stdout #=> "file1.txt [...]"
 
 ## Development
 
-Run the specs with `bundle exec rspec`. Specs tagged `:ssh_server` connect to a real SSH server, and they are skipped unless `HOST` names one. Set `HOST` (and optionally `USER`) to run them:
+Run the specs with `bundle exec rspec`. Specs tagged `:ssh_server` connect to a real SSH server, and they are skipped unless `HOST` names one. Those specs create and delete files under `/tmp` on that server, so use a disposable or test-only server. Set `HOST` (and optionally `USER`) to run them:
 
 ```
 HOST=ssh.example.com bundle exec rspec

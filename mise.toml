@@ -4,6 +4,7 @@ minimum_release_age = "3d"
 [tools]
 actionlint = "1.7.12"
 pinact = "5.0.2"
+shellcheck = "0.12.0" # used by actionlint for run: scripts
 zizmor = "1.33.1"
 
 [tasks."workflow:lint"]
