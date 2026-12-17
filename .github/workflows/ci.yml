@@ -3,15 +3,26 @@ on:
   push:
   pull_request:
 
-permissions:
-  contents: read
+permissions: {}
+
+concurrency:
+  # Superseded branch and pull request runs are cancelled. Each main commit
+  # gets its own group so a queued release run is never replaced by a newer
+  # push.
+  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   lint:
+    name: Lint
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v7
-      - uses: ruby/setup-ruby@v1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         with:
           ruby-version: "4.0"
           bundler-cache: true
@@ -19,8 +30,10 @@ jobs:
         run: bundle exec rubocop --format progress --format github
 
   test:
-    name: test (ruby ${{ matrix.ruby }})
+    name: Test (Ruby ${{ matrix.ruby }})
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     strategy:
       fail-fast: false
       matrix:
@@ -29,10 +42,35 @@ jobs:
           - "3.4"
           - "4.0"
     steps:
-      - uses: actions/checkout@v7
-      - uses: ruby/setup-ruby@v1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         with:
           ruby-version: ${{ matrix.ruby }}
           bundler-cache: true
       - name: Run tests
         run: bundle exec rspec
+
+  workflows:
+    name: Workflows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5.6.1
+        with:
+          minimum_release_age: 3d
+      - name: Lint workflows
+        run: mise run workflow:lint
+      - name: Check action pins
+        run: mise run workflow:pins
+      - name: Audit workflows
+        env:
+          # Enables zizmor's online audits, such as impostor commits.
+          GH_TOKEN: ${{ github.token }}
+        run: mise run workflow:security
+
