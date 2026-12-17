@@ -167,3 +167,264 @@ describe SSHake::Session do
     end
   end
 end
+
+describe SSHake::Session, '#write_data without a server' do
+  subject(:session) do
+    described_class.new('host.example.com', 'user', klogger: Klogger.new(:ssh, destination: log))
+  end
+
+  let(:log) { StringIO.new }
+  let(:ssh) { instance_double(Net::SSH::Connection::Session, sftp: sftp) }
+  let(:sftp) { instance_double(Net::SFTP::Session, file: file_factory) }
+  let(:file_factory) { instance_double(Net::SFTP::Operations::FileFactory) }
+  let(:file) { instance_double(Net::SFTP::Operations::File) }
+  let(:written) { [] }
+  let(:executed) { [] }
+  # Every SFTP call, in order, as [method, path, *args]
+  let(:sftp_calls) { [] }
+  let(:staging_dir) { sftp_calls.assoc(:mkdir!)&.at(1) }
+  let(:staged_file) { sftp_calls.assoc(:open)&.at(1) }
+  let(:file_flags) { File::WRONLY | File::CREAT | File::EXCL }
+  let(:sftp_error) { Net::SFTP::StatusException.new(Net::SFTP::Response.new(nil, code: 4)) }
+  let(:execution_error) { SSHake::ExecutionError.new(response(1)) }
+  let(:interrupt) { Interrupt.new }
+
+  def response(exit_code)
+    SSHake::Response.new.tap { |r| r.exit_code = exit_code }
+  end
+
+  def record_sftp_calls(sftp_double, *methods)
+    methods.each do |method|
+      allow(sftp_double).to receive(method) { |*args| sftp_calls << [method, *args] }
+    end
+  end
+
+  before do
+    session.instance_variable_set(:@session, ssh)
+    record_sftp_calls(sftp, :mkdir!, :setstat!, :remove!, :rmdir!)
+    allow(file_factory).to receive(:open) do |*args, &block|
+      sftp_calls << [:open, *args]
+      block.call(file)
+    end
+    allow(file).to receive(:write) { |chunk| written << chunk }
+    allow(session).to receive(:execute) do |command, _options|
+      executed << command
+      response(0)
+    end
+  end
+
+  context 'when the write succeeds' do
+    it 'stages the data in a new owner-only directory and file, moves it and removes the directory' do
+      expect(session.write_data('/etc/example', 'a' * 1500)).to be true
+
+      expect(staging_dir).to match(/\A\/tmp\/sshake-tmp-\h{64}\z/)
+      # A random name, so a directory at the destination never has a file of
+      # the same name replaced by the mv
+      expect(staged_file).to match(/\A#{Regexp.escape(staging_dir)}\/sshake-tmp-file-\h{64}\z/)
+      expect(sftp_calls).to eq [
+        [:mkdir!, staging_dir, { permissions: 0o700 }],
+        [:open, staged_file, file_flags, 0o600],
+        # Sets 0o600 exactly, whatever the server's umask did to the open
+        [:setstat!, staged_file, { permissions: 0o600 }],
+        [:rmdir!, staging_dir]
+      ]
+      expect(written).to eq ['a' * 1024, 'a' * 476]
+      expect(executed).to eq ["mv #{staged_file} /etc/example"]
+    end
+
+    it 'moves the staged file only after it is uploaded' do
+      expect(file).to receive(:write).ordered
+      expect(session).to receive(:execute).with(/\Amv /, anything).ordered.and_return(response(0))
+      expect(sftp).to receive(:rmdir!).ordered
+
+      session.write_data('/etc/example', 'data')
+    end
+
+    it 'still returns true and logs when removing the staging directory fails' do
+      allow(sftp).to receive(:rmdir!).and_raise(RuntimeError, 'rmdir failed')
+
+      expect(session.write_data('/etc/example', 'data')).to be true
+      expect(log.string).to include 'rmdir failed'
+    end
+
+    it 'evaluates an options block exactly once' do
+      evaluations = 0
+      session.write_data('/etc/example', 'data') do |o|
+        evaluations += 1
+        o.sudo
+      end
+
+      expect(evaluations).to eq 1
+    end
+  end
+
+  context 'with a file_mode' do
+    it 'sets the mode on the staged file after the upload and before the mv' do
+      expect(file).to receive(:write).ordered
+      expect(sftp).to receive(:setstat!).ordered do |*args|
+        sftp_calls << [:setstat!, *args]
+      end
+      expect(session).to receive(:execute).with(/\Amv /, anything).ordered.and_return(response(0))
+
+      expect(session.write_data('/etc/example', 'data', file_mode: 0o644)).to be true
+      expect(sftp_calls).to include [:setstat!, staged_file, { permissions: 0o644 }]
+    end
+
+    it 'only runs the mv, so the destination is never chmodded' do
+      expect(session.write_data('/etc/example', 'data', sudo: true, file_mode: 0o750)).to be true
+
+      expect(executed).to match [a_string_matching(/\Amv \S+ \/etc\/example\z/)]
+      expect(executed).to eq ["mv #{staged_file} /etc/example"]
+      expect(sftp_calls.select { |call| call.first == :setstat! }).to eq [
+        [:setstat!, staged_file, { permissions: 0o750 }]
+      ]
+    end
+
+    it 'moves with the given options (hash form)' do
+      options = nil
+      expect(session).to receive(:execute).once do |_, opts|
+        options = opts
+        response(0)
+      end
+
+      session.write_data('/etc/example', 'data', sudo: true, file_mode: 0o644)
+      expect(options.sudo_user).to eq 'root'
+      expect(options.file_mode).to eq 0o644
+    end
+
+    it 'accepts file_mode in block form' do
+      options = nil
+      expect(session).to receive(:execute).once do |_, opts|
+        options = opts
+        response(0)
+      end
+
+      result = session.write_data('/etc/example', 'data') do |o|
+        o.sudo
+        o.file_mode 0o640
+      end
+      expect(result).to be true
+      expect(options.sudo_user).to eq 'root'
+      expect(sftp_calls).to include [:setstat!, staged_file, { permissions: 0o640 }]
+    end
+
+    it 'accepts file_mode on a prebuilt ExecutionOptions' do
+      options = SSHake::ExecutionOptions.new
+      options.file_mode = 0o755
+      expect(session).to receive(:execute).once.with(/\Amv /, options).and_return(response(0))
+
+      expect(session.write_data('/etc/example', 'data', options)).to be true
+      expect(sftp_calls).to include [:setstat!, staged_file, { permissions: 0o755 }]
+    end
+
+    [0o400, 0o7777].each do |mode|
+      it format('accepts a mode of %04o', mode) do
+        expect(session.write_data('/etc/example', 'data', file_mode: mode)).to be true
+        expect(sftp_calls).to include [:setstat!, staged_file, { permissions: mode }]
+      end
+    end
+
+    [
+      ['the string "644"', '644'], ['false', false], ['-1', -1], ['0o10000', 0o10000],
+      # Without owner read, a non-root mv across filesystems can't copy the
+      # staged file and loses an existing destination
+      ['0o000, without owner read', 0], ['0o200, without owner read', 0o200], ['0o377, without owner read', 0o377]
+    ].each do |label, mode|
+      it "rejects #{label} before connecting or uploading" do
+        session.instance_variable_set(:@session, nil)
+        expect(session).not_to receive(:connect)
+        expect(sftp).not_to receive(:mkdir!)
+        expect(file_factory).not_to receive(:open)
+        expect(session).not_to receive(:execute)
+
+        expect { session.write_data('/etc/example', 'data', file_mode: mode) }.to raise_error(ArgumentError)
+      end
+    end
+  end
+
+  context 'when the write fails after the staged file is opened' do
+    [
+      { name: 'the mv exits non-zero', setup: proc { allow(session).to receive(:execute).and_return(response(1)) } },
+      { name: 'the mv raises', error: :execution_error,
+        setup: proc { allow(session).to receive(:execute).and_raise(execution_error) } },
+      { name: 'the mv is interrupted', error: :interrupt,
+        setup: proc { allow(session).to receive(:execute).and_raise(interrupt) } },
+      { name: 'the upload fails', error: :sftp_error,
+        setup: proc { allow(file).to receive(:write).and_raise(sftp_error) } },
+      { name: 'the upload is interrupted', error: :interrupt,
+        setup: proc { allow(file).to receive(:write).and_raise(interrupt) } },
+      { name: 'setting the file mode fails', error: :sftp_error, options: { file_mode: 0o644 },
+        setup: proc { allow(sftp).to receive(:setstat!).and_raise(sftp_error) } }
+    ].each do |scenario|
+      context "because #{scenario[:name]}" do
+        before { instance_exec(&scenario[:setup]) }
+
+        define_method(:expect_original_failure) do
+          write = -> { session.write_data('/etc/example', 'data', scenario.fetch(:options, {})) }
+          if scenario[:error]
+            expect(&write).to raise_error(send(scenario[:error]))
+          else
+            expect(write.call).to be false
+          end
+        end
+
+        it 'removes the staged file, then the staging directory, and reports the original failure' do
+          expect_original_failure
+
+          expect(sftp_calls.last(2)).to eq [[:remove!, staged_file], [:rmdir!, staging_dir]]
+        end
+
+        it 'still reports the original failure and logs when the cleanup fails' do
+          allow(sftp).to receive(:remove!).and_raise(RuntimeError, 'remove failed')
+          expect(sftp).to receive(:rmdir!).and_raise(RuntimeError, 'rmdir failed')
+
+          expect_original_failure
+
+          expect(log.string).to include('remove failed').and include('rmdir failed')
+        end
+      end
+    end
+
+    it 'reconnects before cleaning up when the mv timed out' do
+      new_ssh = instance_double(Net::SSH::Connection::Session)
+      new_sftp = instance_double(Net::SFTP::Session)
+      allow(new_ssh).to receive(:sftp).and_return(new_sftp)
+      record_sftp_calls(new_sftp, :remove!, :rmdir!)
+      allow(session).to receive(:execute) do
+        session.instance_variable_set(:@session, nil) # as #kill! does on timeout
+        response(0).tap(&:timeout!)
+      end
+      expect(session).to receive(:connect).once do
+        session.instance_variable_set(:@session, new_ssh)
+      end
+      expect(sftp).not_to receive(:remove!)
+      expect(sftp).not_to receive(:rmdir!)
+
+      expect(session.write_data('/etc/example', 'data')).to be false
+      expect(sftp_calls.last(2)).to eq [[:remove!, staged_file], [:rmdir!, staging_dir]]
+    end
+  end
+
+  context 'when the staging fails' do
+    it 'removes only the staging directory when the open fails' do
+      error = Net::SFTP::StatusException.new(Net::SFTP::Response.new(nil, code: 11))
+      allow(file_factory).to receive(:open).and_raise(error)
+      expect(session).not_to receive(:execute)
+      expect(sftp).not_to receive(:remove!)
+
+      expect { session.write_data('/etc/example', 'data') }.to raise_error(error)
+      expect(sftp_calls).to eq [[:mkdir!, staging_dir, { permissions: 0o700 }], [:rmdir!, staging_dir]]
+    end
+
+    it 'removes nothing when creating the staging directory fails' do
+      error = Net::SFTP::StatusException.new(Net::SFTP::Response.new(nil, code: 4))
+      allow(sftp).to receive(:mkdir!).and_raise(error)
+      expect(file_factory).not_to receive(:open)
+      expect(session).not_to receive(:execute)
+      expect(sftp).not_to receive(:remove!)
+      expect(sftp).not_to receive(:rmdir!)
+
+      expect { session.write_data('/etc/example', 'data') }.to raise_error(error)
+    end
+  end
+end

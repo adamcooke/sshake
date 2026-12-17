@@ -70,6 +70,17 @@ describe SSHake::ExecutionOptions do
       )
       expect(options.stderr).to eq block
     end
+
+    it 'should allow a file mode to be provided' do
+      options = SSHake::ExecutionOptions.from_hash(
+        file_mode: 0o644
+      )
+      expect(options.file_mode).to eq 0o644
+    end
+
+    it 'should not set a file mode by default' do
+      expect(SSHake::ExecutionOptions.from_hash({}).file_mode).to be nil
+    end
   end
 
   context '.from_block' do
@@ -118,6 +129,13 @@ describe SSHake::ExecutionOptions do
         r.stderr { 1 }
       end
       expect(options.stderr).to be_a Proc
+    end
+
+    it 'should allow a file mode to be provided' do
+      options = SSHake::ExecutionOptions.from_block do |r|
+        r.file_mode 0o640
+      end
+      expect(options.file_mode).to eq 0o640
     end
   end
 end

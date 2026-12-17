@@ -158,5 +158,54 @@ describe SSHake::Mock::Session do
       expect(session.write_data('/etc/blah', 'Hello world!')).to be true
       expect(session.written_files['/etc/blah']).to eq 'Hello world!'
     end
+
+    it 'should record an owner-only file mode by default' do
+      session.write_data('/etc/blah', 'Hello world!')
+      expect(session.written_file_modes['/etc/blah']).to eq 0o600
+    end
+
+    it 'should record the given file mode' do
+      session.write_data('/etc/blah', 'Hello world!', sudo: true, file_mode: 0o644)
+      expect(session.written_files['/etc/blah']).to eq 'Hello world!'
+      expect(session.written_file_modes['/etc/blah']).to eq 0o644
+    end
+
+    it 'should accept options in block form' do
+      result = session.write_data('/etc/blah', 'Hello world!') do |o|
+        o.sudo
+        o.file_mode 0o640
+      end
+      expect(result).to be true
+      expect(session.written_file_modes['/etc/blah']).to eq 0o640
+    end
+
+    it 'should accept options as an ExecutionOptions instance' do
+      options = SSHake::ExecutionOptions.new
+      options.file_mode = 0o755
+      expect(session.write_data('/etc/blah', 'Hello world!', options)).to be true
+      expect(session.written_files['/etc/blah']).to eq 'Hello world!'
+      expect(session.written_file_modes['/etc/blah']).to eq 0o755
+    end
+
+    it 'should reject both a block and options' do
+      expect do
+        session.write_data('/etc/blah', 'Hello world!', file_mode: 0o644) { |o| o.file_mode 0o640 }
+      end.to raise_error(SSHake::Error)
+    end
+
+    it 'should reject an invalid file mode without recording anything' do
+      expect { session.write_data('/etc/blah', 'Hello world!', file_mode: '644') }.to raise_error(ArgumentError)
+      expect { session.write_data('/etc/blah', 'Hello world!', file_mode: 0o200) }.to raise_error(ArgumentError)
+      expect(session.written_files).to be_empty
+      expect(session.written_file_modes).to be_empty
+    end
+
+    it 'should expose written file modes to command environments' do
+      session.write_data('/etc/blah', 'Hello world!', file_mode: 0o644)
+      session.command_set.add('stat /etc/blah') do |r, env|
+        r.stdout = format('%o', env.written_file_modes['/etc/blah'])
+      end
+      expect(session.execute('stat /etc/blah').stdout).to eq '644'
+    end
   end
 end

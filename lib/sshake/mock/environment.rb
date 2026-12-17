@@ -19,6 +19,10 @@ module SSHake
         @session&.written_files
       end
 
+      def written_file_modes
+        @session&.written_file_modes
+      end
+
     end
   end
 end

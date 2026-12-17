@@ -8,6 +8,9 @@ require 'sshake/execution_options'
 module SSHake
   class BaseSession
 
+    # The mode of a file written by #write_data when no file_mode is given
+    DEFAULT_FILE_MODE = 0o600
+
     # A logger for this session
     #
     # @return [Klogger, nil]
@@ -92,6 +95,17 @@ module SSHake
       else
         ExecutionOptions.new
       end
+    end
+
+    # The mode must let the owner read the file: a non-root mv to another
+    # filesystem copies the staged file, and if it can't, it fails after
+    # removing any existing destination.
+    def validate_file_mode(mode)
+      return if mode.nil?
+      return if mode.is_a?(Integer) && mode >= 0 && mode <= 0o7777 && mode.anybits?(0o400)
+
+      raise ArgumentError,
+            "file_mode must be an Integer between 0 and 0o7777 that the owner can read (got #{mode.inspect})"
     end
 
     def prepare_commands(commands, execution_options, **options)
