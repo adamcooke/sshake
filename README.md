@@ -45,10 +45,12 @@ result.exit_signal  # => String, the signal that ended the command (e.g. "KILL")
 result.stdout       # => String
 result.stderr       # => String
 
-# A command ended by a signal has a nil exit_code and its signal name in
-# exit_signal. If the channel closes without an exit status or a signal,
-# both are nil. Either way the command is not successful and will raise
-# an error when raise_on_error is set.
+# A command ended by a signal has its signal name in exit_signal. Its
+# exit_code is nil unless the server also sent an exit status, or the
+# command then timed out (-255). If the channel closes without an exit
+# status or a signal, both are nil. In all of these cases the command is
+# not successful and will raise an error when raise_on_error is set, so
+# check success? rather than exit_code.
 
 # You don't have to pass a block to `execute`. All the options can be
 # passed as a hash to the execute method.
