@@ -223,8 +223,11 @@ describe SSHake::Session, '#write_data without a server' do
       expect(staged_file).to match(/\A#{Regexp.escape(staging_dir)}\/sshake-tmp-file-\h{64}\z/)
       expect(sftp_calls).to eq [
         [:mkdir!, staging_dir, { permissions: 0o700 }],
+        # The server's umask applies to the mkdir and the open, so both modes
+        # are set exactly: the directory before the open needs to enter it,
+        # the file before the mv needs to read it
+        [:setstat!, staging_dir, { permissions: 0o700 }],
         [:open, staged_file, file_flags, 0o600],
-        # Sets 0o600 exactly, whatever the server's umask did to the open
         [:setstat!, staged_file, { permissions: 0o600 }],
         [:rmdir!, staging_dir]
       ]
@@ -261,7 +264,7 @@ describe SSHake::Session, '#write_data without a server' do
   context 'with a file_mode' do
     it 'sets the mode on the staged file after the upload and before the mv' do
       expect(file).to receive(:write).ordered
-      expect(sftp).to receive(:setstat!).ordered do |*args|
+      expect(sftp).to receive(:setstat!).with(/sshake-tmp-file-/, anything).ordered do |*args|
         sftp_calls << [:setstat!, *args]
       end
       expect(session).to receive(:execute).with(/\Amv /, anything).ordered.and_return(response(0))
@@ -276,6 +279,7 @@ describe SSHake::Session, '#write_data without a server' do
       expect(executed).to match [a_string_matching(/\Amv \S+ \/etc\/example\z/)]
       expect(executed).to eq ["mv #{staged_file} /etc/example"]
       expect(sftp_calls.select { |call| call.first == :setstat! }).to eq [
+        [:setstat!, staging_dir, { permissions: 0o700 }],
         [:setstat!, staged_file, { permissions: 0o750 }]
       ]
     end
@@ -354,7 +358,7 @@ describe SSHake::Session, '#write_data without a server' do
       { name: 'the upload is interrupted', error: :interrupt,
         setup: proc { allow(file).to receive(:write).and_raise(interrupt) } },
       { name: 'setting the file mode fails', error: :sftp_error, options: { file_mode: 0o644 },
-        setup: proc { allow(sftp).to receive(:setstat!).and_raise(sftp_error) } }
+        setup: proc { allow(sftp).to receive(:setstat!).with(/sshake-tmp-file-/, anything).and_raise(sftp_error) } }
     ].each do |scenario|
       context "because #{scenario[:name]}" do
         before { instance_exec(&scenario[:setup]) }
@@ -409,6 +413,21 @@ describe SSHake::Session, '#write_data without a server' do
     it 'removes only the staging directory when the open fails' do
       error = Net::SFTP::StatusException.new(Net::SFTP::Response.new(nil, code: 11))
       allow(file_factory).to receive(:open).and_raise(error)
+      expect(session).not_to receive(:execute)
+      expect(sftp).not_to receive(:remove!)
+
+      expect { session.write_data('/etc/example', 'data') }.to raise_error(error)
+      expect(sftp_calls).to eq [
+        [:mkdir!, staging_dir, { permissions: 0o700 }],
+        [:setstat!, staging_dir, { permissions: 0o700 }],
+        [:rmdir!, staging_dir]
+      ]
+    end
+
+    it 'removes only the staging directory when setting its mode fails' do
+      error = Net::SFTP::StatusException.new(Net::SFTP::Response.new(nil, code: 3))
+      allow(sftp).to receive(:setstat!).and_raise(error)
+      expect(file_factory).not_to receive(:open)
       expect(session).not_to receive(:execute)
       expect(sftp).not_to receive(:remove!)
 

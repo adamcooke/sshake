@@ -206,11 +206,13 @@ module SSHake
       begin
         @session.sftp.mkdir!(staging_dir, permissions: STAGING_DIRECTORY_MODE)
         created = :directory
+        # The server's umask applies to the mkdir and the open, and can only
+        # narrow their modes, so set each one exactly before relying on it
+        @session.sftp.setstat!(staging_dir, permissions: STAGING_DIRECTORY_MODE)
         @session.sftp.file.open(staged_file, TEMPORARY_FILE_FLAGS, DEFAULT_FILE_MODE) do |f|
           created = :file
           upload(f, data)
         end
-        # Set the mode exactly, as the server's umask also applies to the open
         @session.sftp.setstat!(staged_file, permissions: options.file_mode || DEFAULT_FILE_MODE)
         moved = execute("mv #{staged_file} #{path}", options).success?
       ensure
