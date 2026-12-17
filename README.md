@@ -76,9 +76,21 @@ session.klogger = Klogger.new(:ssh)
 # You can also set a global logger if you prefer
 SSHake::Session.klogger = Klogger.new.new(:ssh, destination: "log/ssh.log")
 
-# You can write data easily too. The 'write' method can receive
+# You can write data easily too. The 'write_data' method can receive
 # execution options in the same way as any execute command.
-session.write("/etc/example", "my example data")
+session.write_data("/etc/example", "my example data")
+
+# The data is uploaded to an owner-only (0600) file in a new temporary
+# directory that only the SSH user can enter, which is then moved into
+# place (with sudo, if given). The written file keeps that 0600 mode
+# unless you set a `file_mode`, which is applied to the file before it
+# is moved, while it is still in the private directory. The mode must
+# let the owner read the file (include 0400).
+session.write_data("/etc/example", "my example data", sudo: true, file_mode: 0o644)
+session.write_data("/etc/example", "my example data") do |r|
+  r.sudo
+  r.file_mode 0o644
+end
 ```
 
 ## Installation

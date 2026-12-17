@@ -11,7 +11,7 @@ module SSHake
   module Mock
     class Session < BaseSession
 
-      attr_reader :command_set, :store, :written_files, :executed_commands
+      attr_reader :command_set, :store, :written_files, :written_file_modes, :executed_commands
 
       def initialize(**options)
         @options = options
@@ -19,6 +19,7 @@ module SSHake
         @executed_commands = []
         @store = {}
         @written_files = {}
+        @written_file_modes = {}
         @connected = false
         yield(self) if block_given?
       end
@@ -70,9 +71,12 @@ module SSHake
         handle_response(response, environment.options)
       end
 
-      def write_data(path, data, _options = nil)
+      def write_data(path, data, options = nil, &block)
+        options = create_options(options, block)
+        validate_file_mode(options.file_mode)
         connect unless connected?
         @written_files[path] = data
+        @written_file_modes[path] = options.file_mode || DEFAULT_FILE_MODE
         true
       end
 

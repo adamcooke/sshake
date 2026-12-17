@@ -42,5 +42,9 @@ module SSHake
       @options.file_to_stream = file
     end
 
+    def file_mode(mode)
+      @options.file_mode = mode
+    end
+
   end
 end
