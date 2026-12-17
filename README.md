@@ -35,6 +35,14 @@ result = session.execute('whoami') do |r|
   # Will receive any data received from stdout or stderr
   r.stdout { |result| puts result }
   r.stderr { |result| puts result }
+
+  # Replace these values with [FILTERED] wherever SSHake logs, raises or
+  # records this command. The command sent to the server is unchanged.
+  # Can be called more than once. See "Keeping secrets out of logs".
+  r.redact "s3cr3t-token", other_secret
+
+  # Leave this command's output out of the log
+  r.dont_log_output
 end
 
 # You can do things with the result as normal.
@@ -47,6 +55,8 @@ result.stderr     # => String
 # You don't have to pass a block to `execute`. All the options can be
 # passed as a hash to the execute method.
 session.execute("whoami", :sudo => true, :raise_on_error => true)
+session.execute("login --token s3cr3t-token", :redact => ["s3cr3t-token"])
+session.execute("cat key.pem", :log_output => false)
 
 # You can also pass pre-made execution options to the command.
 execution_options = SSHake::ExecutionOptions.new do |r|
@@ -94,6 +104,32 @@ gem 'sshake', '~> 1.0'
 SSHake uses the [Klogger](https://github.com/krystal/klogger) gem to handle structured logging of commands. You can provide your destination for these logs by providing a suitable value to the `destination` argument when initialising a logger. By default, the logger will log to STDOUT.
 
 Note: this is a breaking change between v1 and v2 of SSHake. In v1 the logger was a simple plain Ruby logger.
+
+### Keeping secrets out of logs
+
+When a command carries a secret, pass it to `redact` (`r.redact` in the block, or `:redact` in the hash) and SSHake replaces it with `[FILTERED]` in:
+
+- the `Executing command` log line;
+- `response.command`, where SSHake sets it (responses replayed from a recording or made by a mock carry no command);
+- the `SSHake::ExecutionError` message (both the command and stderr);
+- the error raised when the server refuses to run the command;
+- the `SSHake::Mock::UnsupportedCommandError` message;
+- everything the recorder saves (see below).
+
+The secret is not removed from:
+
+- the command sent to the server;
+- `response.stdout` and `response.stderr`, including those of `ExecutionError#response`;
+- the data given to the `stdout` and `stderr` callbacks;
+- `environment.command` and `executed_commands` on a `SSHake::Mock::Session`, so tests can check what would have been sent.
+
+When `redact` values are given, the command's output is not logged at all. Output arrives in arbitrary chunks, so a secret split across two chunks could not be matched. `log_output: false` (or `r.dont_log_output`) leaves output out of the log without redacting anything, for commands whose output is sensitive in itself, such as `cat key.pem`.
+
+Only exact values are matched, along with each value's form without carriage returns, since SSHake strips them from stderr. A secret that appears in another form, such as URL-encoded, base64-encoded or wrapped across lines, is not replaced, which matters for the stderr shown in an `ExecutionError` message. `nil` and empty values are ignored, so an unset secret doesn't redact everything.
+
+`ExecutionOptions#redact(string)` returns a copy of a string with the options' redactions replaced, if you log anything about the command yourself.
+
+When recording, the saved command, output, sudo user and password, and connection details all have the values redacted, and so does stdin before its digest is taken. A replayed response therefore has `[FILTERED]` where the secret was in its output, and a recording made with one secret value replays for the same command run with another, as long as that value is redacted too and neither value also occurs elsewhere in what the recording is matched on: the rest of the command (including the `sudo` prefix SSHake adds), its options, stdin or the connection details. `log_output: false` does not affect recordings: output is saved in full unless the values in it are also passed to `redact`. Adding `redact` to a command that already has a recording changes what the recording is matched on, so record that command again.
 
 ## Testing
 

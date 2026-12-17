@@ -1,11 +1,13 @@
 # frozen_string_literal: true
 
 require 'sshake/execution_options_dsl'
+require 'sshake/redaction'
 
 module SSHake
   class ExecutionOptions
 
     def initialize
+      @redactions = []
       dsl = ExecutionOptionsDSL.new(self)
       yield dsl if block_given?
     end
@@ -55,11 +57,43 @@ module SSHake
     # @return [File]
     attr_accessor :file_to_stream
 
+    # Values to replace with [FILTERED] wherever this command or its output is
+    # logged, raised or recorded. The command sent to the server is unchanged.
+    #
+    # @return [Array<String>]
+    attr_reader :redactions
+
+    def redactions=(values)
+      @redactions = Redaction.normalize(values)
+    end
+
+    # Set to false to leave this command's output out of the log
+    #
+    # @return [Boolean, nil]
+    attr_writer :log_output
+
     # Should errors be raised
     #
     # @return [Boolean]
     def raise_on_error?
       !!@raise_on_error
+    end
+
+    # Should output be logged? Even when true, output is not logged for a
+    # command with redactions, as a secret may be split across chunks.
+    #
+    # @return [Boolean]
+    def log_output?
+      @log_output != false
+    end
+
+    # Return a copy of the given value with every redaction replaced by
+    # [FILTERED]. Values that aren't Strings are returned as they are.
+    #
+    # @param [Object] value
+    # @return [Object]
+    def redact(value)
+      Redaction.redact(value, @redactions)
     end
 
     class << self
@@ -95,6 +129,8 @@ module SSHake
         options.stdout = hash[:stdout]
         options.stderr = hash[:stderr]
         options.file_to_stream = hash[:file_to_stream]
+        options.redactions = hash[:redact]
+        options.log_output = hash[:log_output]
         options
       end
 

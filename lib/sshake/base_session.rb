@@ -108,7 +108,7 @@ module SSHake
 
     def handle_response(response, options)
       if !response.success? && ((options.raise_on_error.nil? && @raise_on_error) || options.raise_on_error?)
-        raise ExecutionError, response
+        raise ExecutionError.new(response, redactions: options.redactions)
       end
 
       response

@@ -1,6 +1,9 @@
 # frozen_string_literal: true
 
+require 'digest'
 require 'yaml'
+require 'sshake/redaction'
+
 module SSHake
   class Recorder
 
@@ -35,10 +38,11 @@ module SSHake
     end
 
     def play(command, connection: {}, options: nil)
-      possibilities = @cache[command]
+      possibilities = @cache[redact(command, options)]
       return nil if possibilities.nil?
 
       options_as_hash = options_to_hash(options)
+      connection = redact(connection, options)
 
       possibility = possibilities.find do |p|
         p[:options] == options_as_hash &&
@@ -55,21 +59,31 @@ module SSHake
     end
 
     def record(command, response, connection: {}, options: nil)
+      command = redact(command, options)
       @cache[command] ||= []
       @cache[command] << {
-        connection: connection,
+        connection: redact(connection, options),
         options: options_to_hash(options),
-        response: response_to_hash(response)
+        response: response_to_hash(response, options)
       }
       save
     end
 
     private
 
-    def response_to_hash(response)
+    # Replace the options' redactions in a String, or in each String value of
+    # a Hash, so recordings never hold them.
+    def redact(value, options)
+      return value if options.nil? || options.redactions.empty?
+      return value.transform_values { |v| redact(v, options) } if value.is_a?(Hash)
+
+      Redaction.redact(value, options.redactions)
+    end
+
+    def response_to_hash(response, options)
       {
-        stdout: response.stdout,
-        stderr: response.stderr,
+        stdout: redact(response.stdout, options),
+        stderr: redact(response.stderr, options),
         exit_code: response.exit_code,
         start_time: response.start_time.to_i,
         finish_time: response.finish_time.to_i
@@ -81,12 +95,13 @@ module SSHake
 
       hash = {}
       hash[:timeout] = options.timeout if options.timeout
-      hash[:sudo_user] = options.sudo_user if options.sudo_user
-      hash[:sudo_password] = options.sudo_password if options.sudo_password
+      hash[:sudo_user] = redact(options.sudo_user, options) if options.sudo_user
+      hash[:sudo_password] = redact(options.sudo_password, options) if options.sudo_password
       hash[:raise_on_error] = true if options.raise_on_error?
-      hash[:stdin] = Digest::SHA1.hexdigest(options.stdin) if options.stdin
+      # Digests are never redacted: a secret could occur in one by chance, and
+      # the recording would then only replay for that secret.
+      hash[:stdin] = Digest::SHA1.hexdigest(redact(options.stdin, options)) if options.stdin
       hash[:file_to_stream] = Digest::SHA1.hexdigest(options.file_to_stream.read) if options.file_to_stream
-
       hash
     end
 

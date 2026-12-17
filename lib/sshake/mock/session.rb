@@ -60,7 +60,7 @@ module SSHake
 
         command, environment.captures = @command_set.match(environment.command)
 
-        raise UnsupportedCommandError, environment.command if command.nil?
+        raise UnsupportedCommandError, environment.options.redact(environment.command) if command.nil?
 
         response = command.make_response(environment)
 
