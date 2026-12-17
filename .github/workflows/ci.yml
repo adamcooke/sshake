@@ -74,3 +74,95 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: mise run workflow:security
 
+  release-please:
+    name: Release Please
+    runs-on: ubuntu-latest
+    if: >-
+      github.repository == 'krystal/sshake' &&
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/main'
+    # The GitHub App credentials live in the release environment. The job only
+    # reads them, so it records no deployment, but the environment's protection
+    # rules still apply.
+    environment:
+      name: release
+      deployment: false
+    outputs:
+      release_created: ${{ steps.release-please.outputs.release_created }}
+      tag_name: ${{ steps.release-please.outputs.tag_name }} # e.g. v2.1.0
+      version: ${{ steps.release-please.outputs.version }} # e.g. 2.1.0
+      sha: ${{ steps.release-please.outputs.sha }}
+    steps:
+      # Without these, the action would fall back to this job's GITHUB_TOKEN,
+      # which has no permissions.
+      - name: Check GitHub App credentials
+        env:
+          CLIENT_ID: ${{ vars.RELEASE_PLEASE_GITHUB_CLIENT_ID }}
+          PRIVATE_KEY: ${{ secrets.RELEASE_PLEASE_GITHUB_APP_PRIVATE_KEY }}
+        run: |
+          if [ -z "$CLIENT_ID" ] || [ -z "$PRIVATE_KEY" ]; then
+            echo "::error::Set RELEASE_PLEASE_GITHUB_CLIENT_ID and RELEASE_PLEASE_GITHUB_APP_PRIVATE_KEY in the release environment."
+            exit 1
+          fi
+      - uses: krystal/release-please-manifest-action@40085023b8f3a14a9f33cbc3c5d994b5083500eb # v4.0.0
+        id: release-please
+        with:
+          client-id: ${{ vars.RELEASE_PLEASE_GITHUB_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_PLEASE_GITHUB_APP_PRIVATE_KEY }}
+
+  # Release Please creates the tag and GitHub release before this job runs. If
+  # this job fails, use "Re-run failed jobs": a full re-run repeats Release
+  # Please, which then reports no new release and skips publishing.
+  release:
+    name: Publish to RubyGems
+    runs-on: ubuntu-latest
+    needs: [release-please, lint, test, workflows]
+    if: ${{ needs.release-please.outputs.release_created }}
+    # RubyGems.org's trusted publisher names this workflow file and environment.
+    environment: release
+    permissions:
+      contents: read
+      id-token: write # trusted publishing and Sigstore signing
+    env:
+      # Sigstore signing tools only; setup-ruby also takes Bundler's version from
+      # this Gemfile's lockfile.
+      BUNDLE_GEMFILE: release/Gemfile
+      BUNDLE_FROZEN: "true"
+      RELEASE_VERSION: ${{ needs.release-please.outputs.version }}
+      GEM_FILE: sshake-${{ needs.release-please.outputs.version }}.gem
+    steps:
+      # Build the tagged commit, which differs from this run's commit when
+      # release-please releases a PR merged after the push that started the run.
+      # That commit's own push run tests it.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.release-please.outputs.sha }}
+          persist-credentials: false
+
+      # RubyGems 3.6+ (Ruby 3.4+) is needed for gem push --attestation.
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        with:
+          ruby-version: "3.4"
+
+      - name: Install signing tools
+        run: bundle install
+
+      - name: Build gem
+        run: |
+          gem build sshake.gemspec --output "$GEM_FILE"
+          built_version="$(ruby -rrubygems/package -e 'print Gem::Package.new(ARGV[0]).spec.version' "$GEM_FILE")"
+          if [ "$built_version" != "$RELEASE_VERSION" ]; then
+            echo "::error::Built sshake $built_version, but release-please released $RELEASE_VERSION."
+            exit 1
+          fi
+
+      # Fails the release rather than pushing without an attestation.
+      - name: Sign gem
+        run: bundle exec sigstore-cli sign "$GEM_FILE" --bundle "$GEM_FILE.sigstore.json"
+
+      - name: Configure RubyGems credentials
+        uses: rubygems/configure-rubygems-credentials@c6ca7f4bac0e29c9bde8eeae0a0a986b27efa05f # v2.2.0
+
+      - name: Publish to RubyGems
+        run: gem push "$GEM_FILE" --attestation "$GEM_FILE.sigstore.json"

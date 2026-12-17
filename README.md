@@ -191,3 +191,15 @@ session.execute("ls /etc/example").stderr #=> "No directory at /etc/example"
 session.execute("mkdir /etc/example")
 session.execute("ls /etc/example").stdout #=> "file1.txt [...]"
 ```
+
+## Development
+
+Run the specs with `bundle exec rspec`. Specs tagged `:ssh_server` connect to a real SSH server, and they are skipped unless `HOST` names one. Set `HOST` (and optionally `USER`) to run them:
+
+```
+HOST=ssh.example.com bundle exec rspec
+```
+
+The repository's other tools are managed with [mise](https://mise.jdx.dev). `mise run lint` runs RuboCop, plus actionlint, pinact and zizmor against the GitHub Actions workflow, and `mise run test` runs the specs.
+
+Releases are automated. [release-please](https://github.com/googleapis/release-please) opens a release pull request from the Conventional Commits on `main`. Merging it tags the release, and CI publishes the gem to RubyGems.org through trusted publishing.
