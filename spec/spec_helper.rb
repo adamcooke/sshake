@@ -17,4 +17,9 @@ RSpec.configure do |config|
   config.mock_with :rspec do |mocks|
     mocks.verify_partial_doubles = true
   end
+
+  # Examples tagged :ssh_server connect to a real SSH server at HOST.
+  config.before(:each, :ssh_server) do
+    skip 'needs a real SSH server: set HOST to run' if HOST.to_s.empty?
+  end
 end

@@ -1,0 +1,36 @@
+[settings]
+minimum_release_age = "3d"
+
+[tools]
+actionlint = "1.7.12"
+pinact = "5.0.2"
+shellcheck = "0.12.0" # used by actionlint for run: scripts
+zizmor = "1.33.1"
+
+[tasks."workflow:lint"]
+description = "Lint GitHub Actions workflows"
+run = "actionlint"
+
+[tasks."workflow:pins"]
+description = "Check GitHub Actions references are pinned to SHAs"
+run = "pinact run --fix=false --no-api"
+
+[tasks."workflow:pins:update"]
+description = "Update pinned GitHub Actions references after a 3-day age gate"
+run = "pinact run --update"
+
+[tasks."workflow:security"]
+description = "Audit GitHub Actions workflows with zizmor"
+run = "zizmor ."
+
+[tasks."ruby:lint"]
+description = "Lint Ruby code with RuboCop"
+run = "bundle exec rubocop"
+
+[tasks.lint]
+description = "Run all lint checks"
+depends = ["ruby:lint", "workflow:lint", "workflow:pins", "workflow:security"]
+
+[tasks.test]
+description = "Run the specs (set HOST to include those that need an SSH server)"
+run = "bundle exec rspec"

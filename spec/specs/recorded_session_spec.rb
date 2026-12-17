@@ -11,7 +11,7 @@ describe SSHake::RecordedSession do
   subject(:recorded_session) { SSHake::RecordedSession.new(recorder, session) }
 
   context '#execute' do
-    it 'executes a remote request if nothing is in the cache' do
+    it 'executes a remote request if nothing is in the cache', :ssh_server do
       response = recorded_session.execute('echo Hello!')
       expect(response).to be_a SSHake::Response
       expect(response.cached?).to be false
@@ -30,7 +30,7 @@ describe SSHake::RecordedSession do
       expect(response.stdout).to eq 'Hello world!'
     end
 
-    it 'caches and then recalls the same command' do
+    it 'caches and then recalls the same command', :ssh_server do
       first_response = recorded_session.execute('echo Hello there!')
       expect(first_response).to be_a SSHake::Response
       expect(first_response.stdout).to eq "Hello there!\n"

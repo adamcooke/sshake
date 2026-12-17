@@ -6,7 +6,7 @@ Gem::Specification.new do |s|
   s.name          = 'sshake'
   s.description   = 'A wrapper for net/ssh to make running commands more fun'
   s.summary       = s.description
-  s.homepage      = 'https://github.com/adamcooke/sshake'
+  s.homepage      = 'https://github.com/krystal/sshake'
   s.version       = SSHake::VERSION
   s.files         = Dir.glob('{lib}/**/*')
   s.require_paths = ['lib']
@@ -18,5 +18,7 @@ Gem::Specification.new do |s|
   s.add_dependency 'klogger-logger', '>= 1', '< 2'
   s.add_dependency 'net-sftp', '>= 2'
   s.add_dependency 'net-ssh', '>= 2'
+  s.metadata['allowed_push_host'] = 'https://rubygems.org'
+  s.metadata['changelog_uri'] = 'https://github.com/krystal/sshake/blob/main/CHANGELOG.md'
   s.metadata['rubygems_mfa_required'] = 'true'
 end

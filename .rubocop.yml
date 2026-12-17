@@ -1,6 +1,15 @@
 inherit_from:
   - .rubocop_todo.yml
-  - https://dev.k.io/rubocop/rubocop.yml
+  - .rubocop_shared.yml
+
+inherit_mode:
+  merge:
+    - Exclude
+
+AllCops:
+  Exclude:
+    # setup-ruby's bundler-cache installs gems here in CI.
+    - vendor/**/*
 
 Lint/MissingSuper:
   Enabled: false

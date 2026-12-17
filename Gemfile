@@ -10,5 +10,6 @@ group :development do
   gem 'rspec-core'
   gem 'rspec-expectations'
   gem 'rspec-mocks'
-  gem 'rubocop'
+  # Pinned so new cops in a RuboCop release cannot fail CI on unrelated changes.
+  gem 'rubocop', '~> 1.93.0'
 end

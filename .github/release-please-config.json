@@ -1,0 +1,14 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "bootstrap-sha": "6e586df55a791098682153b846f5a619db585aaf",
+  "always-update": true,
+  "packages": {
+    ".": {
+      "release-type": "ruby",
+      "version-file": "lib/sshake/version.rb",
+      "changelog-path": "CHANGELOG.md",
+      "draft": false,
+      "prerelease": false
+    }
+  }
+}
